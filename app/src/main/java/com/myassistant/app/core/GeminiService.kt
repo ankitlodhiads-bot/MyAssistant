@@ -22,9 +22,10 @@ class GeminiService(context: Context) {
     /** Phone commands first, then Gemini, with a spoken fallback if the network fails. */
     suspend fun respond(text: String): String {
         router.handle(text)?.let { return it }
-        if (BuildConfig.GEMINI_API_KEY.isBlank()) return "The Gemini API key is missing from this build."
+        val apiKey = prefs.geminiApiKey.ifBlank { BuildConfig.GEMINI_API_KEY.trim() }
+        if (apiKey.isBlank()) return "Add your Gemini API key in Settings first."
         return try {
-            withContext(Dispatchers.IO) { ask(text) }
+            withContext(Dispatchers.IO) { ask(text, apiKey) }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             "I can't reach the online brain right now. Phone commands still work."
@@ -35,7 +36,7 @@ class GeminiService(context: Context) {
         .put("role", role)
         .put("parts", JSONArray().put(JSONObject().put("text", text)))
 
-    private fun ask(text: String): String {
+    private fun ask(text: String, apiKey: String): String {
         val question = message("user", text)
         val system = "You are ${prefs.aiName}, a fast voice companion for study, research, daily " +
             "questions and chat. Answer in one to three short spoken sentences with no markdown. " +
@@ -47,7 +48,7 @@ class GeminiService(context: Context) {
             .put("generationConfig", JSONObject().put("maxOutputTokens", 600))
         val request = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent")
-            .header("x-goog-api-key", BuildConfig.GEMINI_API_KEY)
+            .header("x-goog-api-key", apiKey)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
 

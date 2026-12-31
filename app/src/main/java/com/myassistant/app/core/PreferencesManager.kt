@@ -34,6 +34,10 @@ class PreferencesManager(context: Context) {
         get() = text("pc_token", "")
         set(v) = put("pc_token", v)
 
+    var geminiApiKey: String
+        get() = text("gemini_api_key", "")
+        set(v) = put("gemini_api_key", v)
+
     private fun text(key: String, default: String): String =
         sp.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() } ?: default
 
