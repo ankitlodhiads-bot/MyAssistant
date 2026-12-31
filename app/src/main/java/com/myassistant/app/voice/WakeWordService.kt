@@ -1,6 +1,8 @@
 package com.myassistant.app.voice
 
+import android.app.ActivityManager
 import android.app.Notification
+import android.provider.Settings
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -31,6 +33,7 @@ object AssistantBus {
     private val mMuted = MutableStateFlow(false)
     val muted = mMuted.asStateFlow()
     fun muted(value: Boolean) { mMuted.value = value }
+    val visible = MutableStateFlow(true)
     val state = mState.asStateFlow()
     val userText = mUser.asStateFlow()
     val assistantText = mReply.asStateFlow()
@@ -53,6 +56,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
     private lateinit var voice: VoiceManager
     private lateinit var brain: GeminiService
     private lateinit var detector: WakeWordDetector
+    private var bubble: FloatingBubble? = null
 
     // Some recognizers go silent without reporting an error
     private val watchdog = Runnable { onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT) }
@@ -65,6 +69,16 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
         brain = GeminiService(this)
         detector = WakeWordDetector(this) { if (mode == Mode.WAKE) startCommand() }
         AssistantBus.muted(prefs.micMuted)
+        val bubble = FloatingBubble(this, { startCommand() }) {
+            getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+            stopSelf()
+        }
+        this.bubble = bubble
+        scope.launch {
+            AssistantBus.visible.collect {
+                if (!it && Settings.canDrawOverlays(this@WakeWordService)) bubble.show() else bubble.hide()
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -82,7 +96,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
         when (intent?.action) {
             ACTION_TOGGLE_MUTE -> toggleMute()
             ACTION_LISTEN_NOW -> startCommand()
-            ACTION_START_WAKE -> if (mode == null) startWake()
+            ACTION_START_WAKE -> if (mode == null || mode == Mode.WAKE) startWake()
         }
         // Android 14 forbids restarting a microphone service from the background
         return START_NOT_STICKY
@@ -135,7 +149,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
         main.removeCallbacks(watchdog)
         main.removeCallbacks(relisten)
         voice.stopListening()
-        if (prefs.micMuted) detector.stop() else detector.start(prefs.wakeWord)
+        if (prefs.micMuted || !prefs.wakeWordEnabled) detector.stop() else detector.start(prefs.wakeWord)
     }
 
     private fun startCommand() {
@@ -163,7 +177,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
     }
 
     private fun resume() {
-        if (prefs.wakeWordEnabled) startWake() else {
+        if (prefs.wakeWordEnabled || Settings.canDrawOverlays(this)) startWake() else {
             AssistantBus.state(AssistantState.IDLE)
             stopSelf()
         }
@@ -257,6 +271,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
     override fun onDestroy() {
         scope.cancel()
         main.removeCallbacksAndMessages(null)
+        bubble?.hide()
         detector.release()
         voice.release()
         AssistantBus.state(AssistantState.IDLE)

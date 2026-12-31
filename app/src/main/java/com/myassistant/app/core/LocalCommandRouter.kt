@@ -1,6 +1,7 @@
 package com.myassistant.app.core
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityService
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,7 @@ class LocalCommandRouter(private val context: Context) {
         val on = has(t, "on|chalu|jalao|chala")
 
         if (has(t, "pc|computer|laptop")) pc(t)?.let { return it }
+        if (short) system(t)?.let { return it }
         if (short && has(t, "torch|flash ?light") && (on || off)) return torch(!off)
         if (short && (on || off)) {
             if (has(t, "fan|pankha")) return bridge.relay("fan", !off)
@@ -66,6 +68,22 @@ class LocalCommandRouter(private val context: Context) {
             return if (name == "settings") panel(Settings.ACTION_SETTINGS, "settings") else openApp(name)
         }
         return null
+    }
+
+    private fun system(t: String): String? {
+        val action = when {
+            has(t, "go home|home screen") -> AccessibilityService.GLOBAL_ACTION_HOME
+            has(t, "go back|peeche jao") -> AccessibilityService.GLOBAL_ACTION_BACK
+            has(t, "recent apps") -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            has(t, "notifications?") -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+            has(t, "screenshot") && Build.VERSION.SDK_INT >= 28 -> AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
+            has(t, "lock (?:the |my )?(?:phone|screen)|phone lock") && Build.VERSION.SDK_INT >= 28 ->
+                AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+            else -> return null
+        }
+        val service = AssistantAccessibilityService.instance
+            ?: return "Turn on accessibility in my permission settings first."
+        return if (service.performGlobalAction(action)) "Done." else "I couldn't do that."
     }
 
     private fun has(text: String, words: String) = Regex("\\b(?:$words)\\b").containsMatchIn(text)

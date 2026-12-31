@@ -4,6 +4,15 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Shader
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,7 +39,7 @@ private const val ROWS = 40
 fun AnimatedGirl(state: AssistantState) {
     val context = LocalContext.current
     val bitmap = remember {
-        BitmapFactory.decodeResource(context.resources, R.drawable.character,
+        BitmapFactory.decodeResource(context.resources, R.drawable.character_cut,
             BitmapFactory.Options().apply { inScaled = false })
     }
     val current by rememberUpdatedState(state)
@@ -67,12 +76,43 @@ fun AnimatedGirl(state: AssistantState) {
     val verts = remember { FloatArray((COLS + 1) * (ROWS + 1) * 2) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
 
-    Canvas(Modifier.aspectRatio(W / H, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(28.dp))) {
+    Canvas(Modifier.aspectRatio(W / H, matchHeightConstraintsFirst = true)) {
         val t = time / 1000f
+        val mid = Offset(size.width * 0.55f, size.height * 0.38f)
+        val r = size.width * 0.5f
+        fun halo(color: Color, radius: Float) = drawCircle(
+            Brush.radialGradient(listOf(color, Color.Transparent), mid, radius), radius, mid
+        )
+        when (current) {
+            AssistantState.IDLE -> halo(Color(0x66F5C26B), r * (1f + 0.05f * sin(t * 1.5f)))
+            AssistantState.LISTENING -> {
+                halo(Color(0x9922D3EE), r * 1.1f)
+                repeat(3) {
+                    val p = (t * 0.8f + it / 3f) % 1f // rings move inward while listening
+                    drawCircle(Color(0xFF22D3EE).copy(alpha = p * 0.7f), r * (1.3f - 0.6f * p), mid, style = Stroke(5f))
+                }
+            }
+            AssistantState.THINKING -> {
+                halo(Color(0x88818CF8), r)
+                repeat(8) {
+                    val a = t * 2f + it * 0.785f
+                    drawCircle(Color(0xFFA5B4FC), 8f, mid + Offset(cos(a), sin(a)) * (r * 0.95f))
+                }
+            }
+            AssistantState.SPEAKING -> {
+                halo(Color(0xAAEC4899), r * (1.05f + 0.2f * mouth))
+                repeat(3) {
+                    val p = (t * 0.9f + it / 3f) % 1f // waves move outward while speaking
+                    drawCircle(Color(0xFFC084FC).copy(alpha = (1 - p) * 0.8f), r * (0.6f + 0.8f * p), mid, style = Stroke(8f))
+                }
+            }
+        }
         drawIntoCanvas { compose ->
             val c = compose.nativeCanvas
             c.save()
             c.scale(size.width / W, size.height / H)
+            c.saveLayer(0f, 0f, W, H, null)
+            c.save()
             // Breathing and a gentle head sway
             val breath = 1.015f + 0.008f * sin(t * 1.6f)
             c.scale(breath, breath, W / 2, H)
@@ -96,8 +136,22 @@ fun AnimatedGirl(state: AssistantState) {
                 drawLid(c, paint, 302f, 175f, 17f, 12f, blink)
             }
             c.restore()
+            // Fade the edges so she blends into the screen
+            fade(c, 0f, H, 0f, H - 130f)
+            fade(c, 0f, 0f, 35f, 0f)
+            fade(c, W, 0f, W - 35f, 0f)
+            c.restore()
+            c.restore()
         }
     }
+}
+
+private fun fade(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float) {
+    val p = Paint().apply {
+        shader = LinearGradient(x0, y0, x1, y1, 0x00000000, 0xFF000000.toInt(), Shader.TileMode.CLAMP)
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
+    c.drawRect(0f, 0f, W, H, p)
 }
 
 private fun near(x: Float, y: Float, cx: Float, cy: Float, r: Float): Float =

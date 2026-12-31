@@ -37,6 +37,12 @@ fun SettingsScreen(prefs: PreferencesManager, onBack: () -> Unit) {
     var wakeOn by remember { mutableStateOf(prefs.wakeWordEnabled) }
     var character by remember { mutableStateOf(prefs.character) }
 
+    var showPermissions by remember { mutableStateOf(false) }
+    if (showPermissions) {
+        PermissionsScreen { showPermissions = false }
+        return
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) { CharacterConfig.importCustom(context, uri) }
@@ -118,6 +124,7 @@ fun SettingsScreen(prefs: PreferencesManager, onBack: () -> Unit) {
             Field("PC secret token", prefs.pcToken) { prefs.pcToken = it }
 
             Text("Phone access", fontSize = 18.sp)
+            Button(onClick = { showPermissions = true }) { Text("All permissions") }
             OutlinedButton(onClick = { openSystem(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) }) {
                 Text("Allow display over other apps")
             }

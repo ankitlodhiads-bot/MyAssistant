@@ -86,10 +86,23 @@ class MainActivity : ComponentActivity() {
         if (!hasMic()) requestPermissions()
     }
 
+    override fun onStart() {
+        super.onStart()
+        AssistantBus.visible.value = true
+    }
+
+    override fun onStop() {
+        AssistantBus.visible.value = false
+        super.onStop()
+    }
+
+    private fun keepRunning() =
+        prefs.wakeWordEnabled || android.provider.Settings.canDrawOverlays(this)
+
     // Android 14+ only allows a microphone service to start while the app is visible
     override fun onResume() {
         super.onResume()
-        if (prefs.wakeWordEnabled && hasMic()) startAssistant(WakeWordService.ACTION_START_WAKE)
+        if (keepRunning() && hasMic()) startAssistant(WakeWordService.ACTION_START_WAKE)
     }
 
     private fun onMicClick() {
@@ -102,7 +115,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyWakeSetting() {
-        if (prefs.wakeWordEnabled) {
+        if (keepRunning()) {
             if (hasMic()) startAssistant(WakeWordService.ACTION_START_WAKE)
             else requestPermissions()
         } else {
