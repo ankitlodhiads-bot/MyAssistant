@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airbnb.lottie.compose.*
 import com.myassistant.app.core.PreferencesManager
+import com.myassistant.app.voice.AssistantBus
+import com.myassistant.app.voice.WakeWordService
 
 enum class AssistantState { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -50,6 +54,9 @@ fun AssistantScreen(
     onSettingsClick: () -> Unit
 ) {
     val (a, b) = colorsFor(state)
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { AssistantBus.muted(prefs.micMuted) }
+    val muted by AssistantBus.muted.collectAsState()
     val main by animateColorAsState(a, tween(900), label = "main")
     val deep by animateColorAsState(b, tween(900), label = "deep")
 
@@ -107,6 +114,17 @@ fun AssistantScreen(
             modifier = Modifier.padding(top = 14.dp)
         )
 
+        Row(verticalAlignment = Alignment.CenterVertically) {
+        FilledIconButton(
+            onClick = { WakeWordService.start(context, WakeWordService.ACTION_TOGGLE_MUTE) },
+            modifier = Modifier.size(52.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (muted) Color(0xFFDC2626) else Color.White.copy(alpha = 0.15f)
+            )
+        ) {
+            Icon(if (muted) Icons.Rounded.MicOff else Icons.Rounded.Hearing,
+                if (muted) "Unmute" else "Mute", tint = Color.White)
+        }
         Box(
             Modifier
                 .size(120.dp)
@@ -121,6 +139,8 @@ fun AssistantScreen(
                 Icon(Icons.Rounded.Mic, "Speak", Modifier.size(36.dp), tint = Color.White)
             }
         }
+        Spacer(Modifier.size(52.dp))
+        }
     }
 }
 
@@ -134,6 +154,10 @@ private fun Color.compositeOnIndigo() = Color(
 private fun Character(id: String, state: AssistantState, main: Color, deep: Color) {
     val context = LocalContext.current
     val preset = CharacterConfig.preset(id)
+    if (preset == CharacterPreset.ANIME) {
+        AnimatedGirl(state)
+        return
+    }
     val spec: LottieCompositionSpec? = remember(id) {
         if (preset == CharacterPreset.CUSTOM) {
             runCatching {

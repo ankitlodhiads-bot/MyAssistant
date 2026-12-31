@@ -28,6 +28,9 @@ object AssistantBus {
     private val mState = MutableStateFlow(AssistantState.IDLE)
     private val mUser = MutableStateFlow("")
     private val mReply = MutableStateFlow("")
+    private val mMuted = MutableStateFlow(false)
+    val muted = mMuted.asStateFlow()
+    fun muted(value: Boolean) { mMuted.value = value }
     val state = mState.asStateFlow()
     val userText = mUser.asStateFlow()
     val assistantText = mReply.asStateFlow()
@@ -49,6 +52,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
     private lateinit var prefs: PreferencesManager
     private lateinit var voice: VoiceManager
     private lateinit var brain: GeminiService
+    private lateinit var detector: WakeWordDetector
 
     // Some recognizers go silent without reporting an error
     private val watchdog = Runnable { onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT) }
@@ -59,6 +63,8 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
         prefs = PreferencesManager(this)
         voice = VoiceManager(this, this)
         brain = GeminiService(this)
+        detector = WakeWordDetector(this) { if (mode == Mode.WAKE) startCommand() }
+        AssistantBus.muted(prefs.micMuted)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -74,6 +80,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
             return START_NOT_STICKY
         }
         when (intent?.action) {
+            ACTION_TOGGLE_MUTE -> toggleMute()
             ACTION_LISTEN_NOW -> startCommand()
             ACTION_START_WAKE -> if (mode == null) startWake()
         }
@@ -104,17 +111,35 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
             .setContentTitle("${prefs.aiName} is ready")
             .setContentIntent(open)
             .addAction(0, "Stop", stop)
+            .addAction(0, if (prefs.micMuted) "Unmute" else "Mute", PendingIntent.getService(
+                this, 2, Intent(this, WakeWordService::class.java).setAction(ACTION_TOGGLE_MUTE),
+                PendingIntent.FLAG_IMMUTABLE
+            ))
             .setOngoing(true)
             .build()
+    }
+
+    private fun toggleMute() {
+        prefs.micMuted = !prefs.micMuted
+        AssistantBus.muted(prefs.micMuted)
+        job?.cancel()
+        voice.stopSpeaking()
+        voice.stopListening()
+        goForeground() // refresh the notification button
+        resume()
     }
 
     private fun startWake() {
         mode = Mode.WAKE
         AssistantBus.state(AssistantState.IDLE)
-        schedule(300)
+        main.removeCallbacks(watchdog)
+        main.removeCallbacks(relisten)
+        voice.stopListening()
+        if (prefs.micMuted) detector.stop() else detector.start(prefs.wakeWord)
     }
 
     private fun startCommand() {
+        detector.stop()
         job?.cancel()
         voice.stopSpeaking()
         voice.stopListening()
@@ -186,6 +211,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
 
     private fun process(command: String) {
         mode = Mode.BUSY
+        detector.stop()
         voice.stopListening()
         AssistantBus.user(command)
         AssistantBus.reply("")
@@ -231,6 +257,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
     override fun onDestroy() {
         scope.cancel()
         main.removeCallbacksAndMessages(null)
+        detector.release()
         voice.release()
         AssistantBus.state(AssistantState.IDLE)
         super.onDestroy()
@@ -239,6 +266,7 @@ class WakeWordService : Service(), VoiceManager.Callbacks {
     companion object {
         const val ACTION_START_WAKE = "com.myassistant.app.START_WAKE"
         const val ACTION_LISTEN_NOW = "com.myassistant.app.LISTEN_NOW"
+        const val ACTION_TOGGLE_MUTE = "com.myassistant.app.TOGGLE_MUTE"
         private const val ACTION_STOP = "com.myassistant.app.STOP"
         private const val CHANNEL = "assistant"
 

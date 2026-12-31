@@ -18,8 +18,12 @@ class PreferencesManager(context: Context) {
         get() = sp.getBoolean("wake_enabled", false)
         set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
 
+    var micMuted: Boolean
+        get() = sp.getBoolean("mic_muted", false)
+        set(v) = sp.edit().putBoolean("mic_muted", v).apply()
+
     var character: String
-        get() = text("character", "ORB")
+        get() = text("character", "ANIME")
         set(v) = put("character", v)
 
     var espUrl: String

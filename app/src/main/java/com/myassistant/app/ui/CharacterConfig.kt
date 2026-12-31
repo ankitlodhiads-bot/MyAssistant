@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 enum class CharacterPreset(val label: String, val rawName: String?) {
+    ANIME("Animated Girl", null),
     ORB("Glowing Orb", "glowing_orb"),
     CYBER("Cyber Bot", "cyber_bot"),
     BUDDY("Minimal Buddy", "minimal_buddy"),
